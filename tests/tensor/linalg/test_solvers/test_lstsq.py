@@ -55,7 +55,32 @@ def test_tensorsolve():
     assert n_z.dtype == Z.dtype
 
 
+@pytest.mark.parametrize("dtype", ["int64", "complex64"])
+def test_vector_solution(dtype):
+    a = matrix(dtype=dtype)
+    b = vector(dtype=dtype)
+    av = np.array([[3, 1], [1, 2]], dtype=dtype)
+    bv = np.array([9, 8], dtype=dtype)
+    if dtype == "complex64":
+        bv += 1j
+    expected = np.linalg.solve(av, bv)
+    solutions = [tensorsolve(a, b), lstsq(a, b, -1.0)[0]]
+    for x in solutions:
+        assert x.ndim == expected.ndim
+        assert x.dtype == expected.dtype
+    f = function([a, b], [x + 1 for x in solutions])
+    for result in f(av, bv):
+        np.testing.assert_allclose(result, expected + 1, strict=True)
+
+
 class TestLstsq:
+    def test_single_column_broadcast(self):
+        a = matrix(dtype="float64", shape=(None, 1))
+        b = vector(dtype="float64")
+        x = lstsq(a, b, -1.0)[0]
+        f = function([a, b], x + np.arange(3))
+        np.testing.assert_allclose(f([[1], [2], [3]], [2, 4, 6]), [2, 3, 4])
+
     def test_correct_solution(self):
         x = lmatrix()
         y = lmatrix()

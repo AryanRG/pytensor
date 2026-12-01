@@ -1,10 +1,16 @@
 import numpy as np
 
-from pytensor import scalar as ps
 from pytensor.graph.basic import Apply
 from pytensor.graph.op import Op
 from pytensor.tensor.basic import as_tensor_variable
-from pytensor.tensor.type import dmatrix, dvector, iscalar, matrix
+from pytensor.tensor.type import discrete_dtypes, iscalar, tensor, vector
+
+
+def _solution_dtype(a, b):
+    # NumPy linalg treats every integer or boolean operand as double precision.
+    return np.result_type(
+        *("float64" if v.dtype in discrete_dtypes else v.dtype for v in (a, b))
+    )
 
 
 class Lstsq(Op):
@@ -14,14 +20,17 @@ class Lstsq(Op):
         x = as_tensor_variable(x)
         y = as_tensor_variable(y)
         rcond = as_tensor_variable(rcond)
+        dtype = _solution_dtype(x, y)
+        real_dtype = np.finfo(dtype).dtype
+        n_cols = x.type.shape[1] if x.ndim == 2 else None
         return Apply(
             self,
             [x, y, rcond],
             [
-                dmatrix(),
-                dvector(),
+                tensor(dtype=dtype, shape=(n_cols, *y.type.shape[1:])),
+                vector(dtype=real_dtype),
                 iscalar(),
-                dvector(),
+                vector(dtype=real_dtype),
             ],
         )
 
@@ -51,8 +60,16 @@ class TensorSolve(Op):
     def make_node(self, a, b):
         a = as_tensor_variable(a)
         b = as_tensor_variable(b)
-        out_dtype = ps.upcast(a.dtype, b.dtype)
-        x = matrix(dtype=out_dtype)
+        axes = list(range(a.ndim))
+        for axis in self.axes or ():
+            axes.remove(axis)
+            axes.append(axis)
+        # NumPy reshapes the solution to the trailing axes after reordering.
+        solution_axes = axes[b.ndim - a.ndim :]
+        x = tensor(
+            dtype=_solution_dtype(a, b),
+            shape=tuple(a.type.shape[i] for i in solution_axes),
+        )
         return Apply(self, [a, b], [x])
 
     def perform(self, node, inputs, outputs):
